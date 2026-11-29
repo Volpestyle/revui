@@ -175,12 +175,46 @@ pub struct Finished {
     pub posted: bool,
 }
 
+fn unquote_patch_path(path: &str) -> Option<String> {
+    let mut result = Vec::with_capacity(path.len());
+    let mut bytes = path.bytes();
+    while let Some(byte) = bytes.next() {
+        if byte != b'\\' {
+            result.push(byte);
+            continue;
+        }
+        let escaped = match bytes.next()? {
+            byte @ (b'\\' | b'"') => byte,
+            b'a' => 7,
+            b'b' => 8,
+            b't' => b'\t',
+            b'n' => b'\n',
+            b'v' => 11,
+            b'f' => 12,
+            b'r' => b'\r',
+            first @ b'0'..=b'3' => {
+                let (second, third) = (bytes.next()?, bytes.next()?);
+                if !matches!(second, b'0'..=b'7') || !matches!(third, b'0'..=b'7') {
+                    return None;
+                }
+                (first - b'0') * 64 + (second - b'0') * 8 + (third - b'0')
+            }
+            _ => return None,
+        };
+        result.push(escaped);
+    }
+    // Keep control characters escaped when the file name is shown in the terminal.
+    String::from_utf8(result).ok().filter(|path| !path.chars().any(char::is_control))
+}
+
 fn parse_patch(source: &str, text: &str) -> Vec<FileDiff> {
     let mut files: Vec<FileDiff> = Vec::new();
     for line in text.lines() {
         if let Some(rest) = line.strip_prefix("diff --git ") {
-            let path = rest.rsplit_once(" b/").map_or(rest, |(_, b)| b);
-            files.push(FileDiff { source: source.into(), path: path.into(), hunks: Vec::new() });
+            let path = rest.rsplit_once(" \"b/").and_then(|(_, b)| b.strip_suffix('"'))
+                .map(|quoted| unquote_patch_path(quoted).unwrap_or_else(|| quoted.to_owned()))
+                .unwrap_or_else(|| rest.rsplit_once(" b/").map_or(rest, |(_, b)| b).to_owned());
+            files.push(FileDiff { source: source.into(), path, hunks: Vec::new() });
         } else if let Some(file) = files.last_mut() {
             if line.starts_with("@@") {
                 let new_start = line

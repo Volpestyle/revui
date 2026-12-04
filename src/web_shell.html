@@ -1,0 +1,1062 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<title>revui</title>
+<link rel="icon" href="/icon.png" />
+<style>
+@font-face {
+  font-family: "DM Sans";
+  src: url("/_shell/fonts/DMSans-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "DM Sans";
+  src: url("/_shell/fonts/DMSans-Medium.ttf") format("truetype");
+  font-weight: 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: "DM Sans";
+  src: url("/_shell/fonts/DMSans-SemiBold.ttf") format("truetype");
+  font-weight: 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Geist Mono";
+  src: url("/_shell/fonts/GeistMono-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-display: swap;
+}
+:root {
+  color-scheme: light;
+  --bg: #ffffff;
+  --pane: #fafafa;
+  --raised: #f2f2f3;
+  --line: #e8e8ea;
+  --text: #18181b;
+  --soft: #55555c;
+  --faint: #8e8e96;
+  --blocker: #c4281c;
+  --fix: #b8560a;
+  --good: #1f8a4c;
+  --shadow: 0 14px 40px rgba(0, 0, 0, 0.14);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #0b0b0d;
+    --pane: #101012;
+    --raised: #17171a;
+    --line: #1f1f23;
+    --text: #ededf0;
+    --soft: #a0a0a8;
+    --faint: #66666e;
+    --blocker: #ff7369;
+    --fix: #f0a35e;
+    --good: #5fc48a;
+    --shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+  }
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font: 400 13px/1.3 "DM Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+body {
+  display: flex;
+  flex-direction: column;
+}
+.bar {
+  height: 36px;
+  flex: 0 0 36px;
+  background: var(--pane);
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  padding: 0 6px;
+  user-select: none;
+  position: relative;
+  z-index: 20;
+}
+.btn {
+  border: 0;
+  background: transparent;
+  color: var(--soft);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  margin: 4px 0;
+  width: 28px;
+  flex: 0 0 28px;
+  padding: 0;
+  transition: background 0.12s, color 0.12s;
+}
+.btn:hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text);
+}
+.btn.active {
+  background: var(--raised);
+  color: var(--text);
+}
+.btn svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.sep {
+  width: 1px;
+  background: var(--line);
+  margin: 8px 3px;
+  flex: 0 0 1px;
+}
+.tabs {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  padding-top: 4px;
+}
+.tabs::-webkit-scrollbar { display: none; }
+.tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  max-width: 240px;
+  min-width: 96px;
+  padding: 0 6px 0 10px;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 7px 7px 0 0;
+  background: transparent;
+  color: var(--soft);
+  cursor: pointer;
+  flex: 0 1 auto;
+  font: inherit;
+  text-align: left;
+  transition: background 0.1s, color 0.1s, border-color 0.1s;
+}
+.tab:hover {
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  color: var(--text);
+}
+.tab.active {
+  background: var(--bg);
+  color: var(--text);
+  border-color: var(--line);
+}
+.tab.active::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--bg);
+}
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: 0 0 6px;
+}
+.dot.blocker { background: var(--blocker); }
+.dot.done { background: var(--good); }
+.dot.working {
+  background: var(--fix);
+  animation: pulse 1.3s ease-in-out infinite;
+}
+@keyframes pulse {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
+}
+.tab-label {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.tab-repo {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+  font-size: 12.5px;
+}
+.tab-ref {
+  font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  color: var(--faint);
+  flex: 0 0 auto;
+}
+.tab.active .tab-ref { color: var(--soft); }
+.tab-badge {
+  font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  color: var(--faint);
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding-left: 2px;
+}
+.tab-badge.blocker { color: var(--blocker); }
+.tab-badge.working { color: var(--fix); }
+.tab-close {
+  border: 0;
+  background: transparent;
+  color: var(--faint);
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex: 0 0 18px;
+  opacity: 0;
+  font-size: 13px;
+  line-height: 1;
+  transition: opacity 0.1s, background 0.1s, color 0.1s;
+}
+.tab.active .tab-close,
+.tab:hover .tab-close,
+.tab:focus-within .tab-close { opacity: 1; }
+.tab-close:hover {
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--text);
+}
+.stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  background: var(--bg);
+}
+.view {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: var(--bg);
+  visibility: hidden;
+  pointer-events: none;
+  z-index: 1;
+}
+.view.active {
+  visibility: visible;
+  pointer-events: auto;
+  z-index: 2;
+}
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: none;
+}
+.backdrop.open { display: block; }
+.popover {
+  position: fixed;
+  top: 40px;
+  right: 8px;
+  width: min(440px, calc(100vw - 16px));
+  max-height: min(480px, calc(100vh - 56px));
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+  z-index: 40;
+  display: none;
+  flex-direction: column;
+  overflow: hidden;
+}
+.popover.open { display: flex; }
+.pop-head {
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.pop-input {
+  flex: 1;
+  min-width: 0;
+  background: var(--pane);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 7px 10px;
+  font: inherit;
+  outline: none;
+}
+.pop-input:focus { border-color: var(--faint); }
+.pop-input::placeholder { color: var(--faint); }
+.pop-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px;
+}
+.pop-item {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font: inherit;
+}
+.pop-item:hover,
+.pop-item.sel {
+  background: var(--raised);
+}
+.pop-top {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+}
+.pop-ref {
+  font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  color: var(--soft);
+  flex: 0 0 auto;
+}
+.pop-title {
+  font-weight: 500;
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+.pop-open-tag {
+  font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  color: var(--faint);
+  background: var(--pane);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 5px;
+  flex: 0 0 auto;
+}
+.pop-meta {
+  font-size: 11.5px;
+  color: var(--faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pop-empty {
+  padding: 18px 12px;
+  text-align: center;
+  color: var(--faint);
+  font-size: 12.5px;
+}
+.pop-err {
+  padding: 6px 10px;
+  color: var(--blocker);
+  font-size: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.pop-foot {
+  padding: 6px 10px;
+  border-top: 1px solid var(--line);
+  background: var(--pane);
+  font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  color: var(--faint);
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+</style>
+</head>
+<body>
+<header class="bar" role="banner">
+  <button id="home-btn" class="btn" type="button" title="All reviews" aria-label="All reviews">
+    <svg viewBox="0 0 24 24"><rect x="3" y="4" width="7" height="7" rx="1.5"></rect><rect x="14" y="4" width="7" height="7" rx="1.5"></rect><rect x="3" y="13" width="7" height="7" rx="1.5"></rect><rect x="14" y="13" width="7" height="7" rx="1.5"></rect></svg>
+  </button>
+  <div class="sep" aria-hidden="true"></div>
+  <div id="tabs" class="tabs" role="tablist" aria-label="Open reviews"></div>
+  <button id="add-btn" class="btn" type="button" title="Open review (Cmd/Ctrl+K)" aria-label="Open review" aria-haspopup="dialog" aria-expanded="false">
+    <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"></path></svg>
+  </button>
+</header>
+<main id="stage" class="stage"></main>
+<div id="backdrop" class="backdrop"></div>
+<section id="popover" class="popover" role="dialog" aria-label="Open review">
+  <div class="pop-head">
+    <input id="pop-input" class="pop-input" type="text" placeholder="Filter reviews or paste MR/PR URL..." autocomplete="off" spellcheck="false" />
+  </div>
+  <div id="pop-err" class="pop-err" hidden></div>
+  <div id="pop-list" class="pop-list" role="listbox"></div>
+  <div class="pop-foot">
+    <span>Alt+[ ] switch · Alt+1..9 jump · Alt+W close</span>
+    <span>Enter open</span>
+  </div>
+</section>
+<script>
+(() => {
+  const MAX_LIVE = 6;
+  const HOME_KEY = "__home__";
+  const STORAGE_KEY = "revui.tabs.v1";
+
+  const tabsEl = document.getElementById("tabs");
+  const stageEl = document.getElementById("stage");
+  const homeBtn = document.getElementById("home-btn");
+  const addBtn = document.getElementById("add-btn");
+  const backdropEl = document.getElementById("backdrop");
+  const popoverEl = document.getElementById("popover");
+  const popInput = document.getElementById("pop-input");
+  const popList = document.getElementById("pop-list");
+  const popErr = document.getElementById("pop-err");
+
+  let state = { tabs: [], active: null, version: 0, boot: "" };
+  let frames = new Map();
+  let lru = [];
+  let bundles = [];
+  let filtered = [];
+  let popOpen = false;
+  let popSel = 0;
+  let fetchingUrl = false;
+  let pollTimer = null;
+
+  function embedUrl(route) {
+    if (!route || route === "/") return "/?embed=1";
+    return route.includes("?") ? route + "&embed=1" : route + "?embed=1";
+  }
+
+  function parseRoute(rawUrl) {
+    try {
+      const u = new URL(rawUrl, location.origin);
+      if (u.pathname.startsWith("/r/")) {
+        const slug = decodeURIComponent(u.pathname.slice(3).replace(/\/+$/, ""));
+        if (slug) return { slug };
+      }
+      const dir = u.searchParams.get("dir");
+      if (dir) return { dir };
+      return { home: true };
+    } catch {
+      return { home: true };
+    }
+  }
+
+  async function api(method, path, body) {
+    const opts = { method, headers: {} };
+    if (body !== undefined) {
+      opts.headers["content-type"] = "application/json";
+      opts.body = JSON.stringify(body);
+    }
+    const res = await fetch(path, opts);
+    if (!res.ok) throw new Error(await res.text() || ("HTTP " + res.status));
+    return res.json();
+  }
+
+  function saveCache() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ tabs: state.tabs.map((t) => t.dir), active: state.active }));
+    } catch {}
+  }
+
+  function touchLru(key) {
+    lru = lru.filter((k) => k !== key);
+    lru.push(key);
+    while (lru.length > MAX_LIVE) {
+      const oldest = lru.find((k) => k !== key && k !== state.active);
+      if (!oldest) break;
+      lru = lru.filter((k) => k !== oldest);
+      const frame = frames.get(oldest);
+      if (frame) {
+        frame.remove();
+        frames.delete(oldest);
+      }
+    }
+  }
+
+  function focusFrame(frame) {
+    if (!frame || popOpen) return;
+    try {
+      frame.contentWindow?.focus();
+      const canvas = frame.contentDocument?.getElementById("revui");
+      if (canvas) canvas.focus();
+    } catch {}
+  }
+
+  function attachFrameHooks(frame) {
+    const win = frame.contentWindow;
+    if (!win) return;
+    try {
+      if (win.__revuiHooked) return;
+      win.__revuiHooked = true;
+      win.addEventListener("keydown", (e) => handleKey(e), true);
+      win.addEventListener("TrunkApplicationStarted", () => {
+        if (currentKey() === frame.dataset.key) focusFrame(frame);
+      });
+      const origReplace = win.history.replaceState.bind(win.history);
+      win.history.replaceState = function (s, t, u) {
+        origReplace(s, t, u);
+        if (typeof u === "string") onFrameNavigated(frame.dataset.key, u, frame);
+      };
+    } catch {}
+  }
+
+  async function onFrameNavigated(frameKey, url, frame) {
+    const parsed = parseRoute(url);
+    if (parsed.home) {
+      if (frameKey !== HOME_KEY) {
+        frame.remove();
+        frames.delete(frameKey);
+        lru = lru.filter((k) => k !== frameKey);
+        await activateTab(null, true);
+      }
+      return;
+    }
+    const matching = state.tabs.find((t) => (parsed.slug && t.slug === parsed.slug) || (parsed.dir && t.dir === parsed.dir));
+    if (matching && matching.dir === frameKey) return;
+    try {
+      const data = await api("POST", "/api/tabs/open", { ...parsed, activate: true });
+      const targetDir = data.active;
+      if (frameKey === HOME_KEY && targetDir) {
+        if (frames.has(targetDir)) {
+          frame.remove();
+          frames.delete(HOME_KEY);
+          lru = lru.filter((k) => k !== HOME_KEY);
+        } else {
+          frames.delete(HOME_KEY);
+          lru = lru.filter((k) => k !== HOME_KEY);
+          frames.set(targetDir, frame);
+          frame.dataset.key = targetDir;
+        }
+      }
+      applyState(data, true);
+    } catch {}
+  }
+
+  function ensureFrame(key, route) {
+    let frame = frames.get(key);
+    if (!frame) {
+      frame = document.createElement("iframe");
+      frame.className = "view";
+      frame.dataset.key = key;
+      frame.src = embedUrl(route);
+      frame.addEventListener("load", () => {
+        attachFrameHooks(frame);
+        if (currentKey() === frame.dataset.key) focusFrame(frame);
+      });
+      stageEl.appendChild(frame);
+      frames.set(key, frame);
+    }
+    touchLru(key);
+    return frame;
+  }
+
+  function currentKey() {
+    return state.active || HOME_KEY;
+  }
+
+  function tabTooltip(tab) {
+    const lines = [];
+    if (tab.title) lines.push(tab.title);
+    const meta = [tab.label, tab.author, tab.when].filter(Boolean);
+    if (tab.working) meta.push(tab.working);
+    else if (tab.done) meta.push("published (" + tab.done + ")");
+    else if (tab.items > 0) {
+      const parts = [tab.items + " items"];
+      if (tab.blockers > 0) parts.push(tab.blockers + (tab.blockers === 1 ? " blocker" : " blockers"));
+      if (tab.marked > 0) parts.push(tab.marked + " marked");
+      meta.push(parts.join(", "));
+    }
+    if (meta.length) lines.push(meta.join(" · "));
+    return lines.join("\n");
+  }
+
+  function renderTabs() {
+    homeBtn.classList.toggle("active", !state.active);
+    tabsEl.textContent = "";
+    for (const tab of state.tabs) {
+      const active = state.active === tab.dir;
+      const el = document.createElement("div");
+      el.className = "tab" + (active ? " active" : "");
+      el.setAttribute("role", "tab");
+      el.setAttribute("aria-selected", active ? "true" : "false");
+      el.tabIndex = active ? 0 : -1;
+      el.title = tabTooltip(tab);
+      el.dataset.dir = tab.dir;
+
+      if (tab.working) {
+        const dot = document.createElement("span");
+        dot.className = "dot working";
+        el.appendChild(dot);
+      } else if (tab.blockers > 0) {
+        const dot = document.createElement("span");
+        dot.className = "dot blocker";
+        el.appendChild(dot);
+      } else if (tab.done) {
+        const dot = document.createElement("span");
+        dot.className = "dot done";
+        el.appendChild(dot);
+      }
+
+      const label = document.createElement("span");
+      label.className = "tab-label";
+      const repo = document.createElement("span");
+      repo.className = "tab-repo";
+      repo.textContent = tab.repo || tab.label;
+      label.appendChild(repo);
+      if (tab.reference) {
+        const ref = document.createElement("span");
+        ref.className = "tab-ref";
+        ref.textContent = tab.reference;
+        label.appendChild(ref);
+      }
+      el.appendChild(label);
+
+      if (tab.working) {
+        const badge = document.createElement("span");
+        badge.className = "tab-badge working";
+        badge.textContent = "working";
+        el.appendChild(badge);
+      } else if (tab.blockers > 0) {
+        const badge = document.createElement("span");
+        badge.className = "tab-badge blocker";
+        badge.textContent = tab.blockers + "B";
+        el.appendChild(badge);
+      } else if (tab.items > 0) {
+        const badge = document.createElement("span");
+        badge.className = "tab-badge";
+        badge.textContent = tab.marked > 0 ? tab.marked + "/" + tab.items : String(tab.items);
+        el.appendChild(badge);
+      }
+
+      const close = document.createElement("button");
+      close.className = "tab-close";
+      close.type = "button";
+      close.textContent = "×";
+      close.title = "Close tab (Alt+W)";
+      close.setAttribute("aria-label", "Close " + tab.label);
+      close.addEventListener("click", (e) => {
+        e.stopPropagation();
+        closeTab(tab.dir);
+      });
+      el.appendChild(close);
+
+      el.addEventListener("click", () => {
+        if (state.active !== tab.dir) activateTab(tab.dir, true);
+        else focusFrame(frames.get(tab.dir));
+      });
+      el.addEventListener("mousedown", (e) => {
+        if (e.button === 1) e.preventDefault();
+      });
+      el.addEventListener("auxclick", (e) => {
+        if (e.button === 1) {
+          e.preventDefault();
+          closeTab(tab.dir);
+        }
+      });
+
+      tabsEl.appendChild(el);
+      if (active) el.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }
+
+  function syncStage(pushHistory) {
+    const valid = new Set(state.tabs.map((t) => t.dir));
+    valid.add(HOME_KEY);
+    for (const [key, frame] of [...frames.entries()]) {
+      if (!valid.has(key)) {
+        frame.remove();
+        frames.delete(key);
+        lru = lru.filter((k) => k !== key);
+      }
+    }
+
+    const activeTab = state.tabs.find((t) => t.dir === state.active) || null;
+    const key = activeTab ? activeTab.dir : HOME_KEY;
+    const route = activeTab ? activeTab.route : "/";
+    const activeFrame = ensureFrame(key, route);
+
+    for (const [k, frame] of frames.entries()) {
+      frame.classList.toggle("active", k === key);
+    }
+
+    document.title = activeTab ? activeTab.label + " · revui" : "revui";
+    const wantPath = route;
+    const currentPath = location.pathname + location.search;
+    if (currentPath !== wantPath) {
+      if (pushHistory) history.pushState({ dir: state.active }, "", wantPath);
+      else history.replaceState({ dir: state.active }, "", wantPath);
+    }
+    focusFrame(activeFrame);
+  }
+
+  function scheduleRefresh() {
+    clearTimeout(pollTimer);
+    const anyWorking = state.tabs.some((t) => t.working);
+    pollTimer = setTimeout(async () => {
+      try {
+        const fresh = await api("GET", "/api/tabs");
+        if ((fresh.boot && fresh.boot !== state.boot) || fresh.version >= state.version) {
+          const sameOrder = fresh.tabs.length === state.tabs.length && fresh.tabs.every((t, i) => t.dir === state.tabs[i].dir);
+          if (sameOrder && fresh.active === state.active && fresh.boot === state.boot) {
+            state = fresh;
+            renderTabs();
+          } else {
+            applyState(fresh, false);
+          }
+        }
+      } catch {}
+      scheduleRefresh();
+    }, anyWorking ? 3000 : 12000);
+  }
+
+  function applyState(next, pushHistory) {
+    state = {
+      tabs: Array.isArray(next.tabs) ? next.tabs : [],
+      active: next.active || null,
+      version: typeof next.version === "number" ? next.version : state.version,
+      boot: typeof next.boot === "string" ? next.boot : state.boot,
+    };
+    saveCache();
+    renderTabs();
+    syncStage(pushHistory);
+    if (popOpen) renderPopover();
+    scheduleRefresh();
+  }
+
+  async function openTab(payload) {
+    const data = await api("POST", "/api/tabs/open", { ...payload, activate: true });
+    applyState(data, true);
+  }
+
+  async function activateTab(dir, pushHistory) {
+    const data = await api("POST", "/api/tabs/activate", { dir });
+    applyState(data, pushHistory);
+  }
+
+  async function closeTab(dir) {
+    const data = await api("POST", "/api/tabs/close", { dir });
+    applyState(data, true);
+  }
+
+  function stepTab(delta) {
+    if (state.tabs.length < 2) return;
+    const idx = state.tabs.findIndex((t) => t.dir === state.active);
+    const next = idx < 0 ? 0 : (idx + delta + state.tabs.length) % state.tabs.length;
+    activateTab(state.tabs[next].dir, true);
+  }
+
+  function renderPopover() {
+    const q = popInput.value.trim().toLowerCase();
+    const terms = q ? q.split(/\s+/) : [];
+    const openDirs = new Set(state.tabs.map((t) => t.dir));
+    filtered = bundles.filter((b) => {
+      if (!terms.length) return true;
+      const hay = (b.repo + " " + b.reference + " " + b.title + " " + b.author).toLowerCase();
+      return terms.every((term) => hay.includes(term));
+    });
+    if (popSel >= filtered.length) popSel = Math.max(0, filtered.length - 1);
+    popList.textContent = "";
+
+    const raw = popInput.value.trim();
+    if (raw.startsWith("http://") || raw.startsWith("https://")) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "pop-item sel";
+      const top = document.createElement("div");
+      top.className = "pop-top";
+      const title = document.createElement("span");
+      title.className = "pop-title";
+      title.textContent = fetchingUrl ? "Fetching review..." : "Fetch and open URL: " + raw;
+      top.appendChild(title);
+      btn.appendChild(top);
+      btn.addEventListener("click", () => fetchAndOpen(raw));
+      popList.appendChild(btn);
+      return;
+    }
+
+    if (!filtered.length) {
+      const empty = document.createElement("div");
+      empty.className = "pop-empty";
+      empty.textContent = bundles.length ? "No matching reviews. Paste an MR/PR URL to fetch one." : "No reviews yet. Paste an MR/PR URL above.";
+      popList.appendChild(empty);
+      return;
+    }
+
+    filtered.forEach((b, i) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "pop-item" + (i === popSel ? " sel" : "");
+      btn.setAttribute("role", "option");
+      btn.setAttribute("aria-selected", i === popSel ? "true" : "false");
+
+      const top = document.createElement("div");
+      top.className = "pop-top";
+      const ref = document.createElement("span");
+      ref.className = "pop-ref";
+      ref.textContent = b.label;
+      top.appendChild(ref);
+      const title = document.createElement("span");
+      title.className = "pop-title";
+      title.textContent = b.title || b.dir;
+      top.appendChild(title);
+      if (openDirs.has(b.dir)) {
+        const tag = document.createElement("span");
+        tag.className = "pop-open-tag";
+        tag.textContent = "open";
+        top.appendChild(tag);
+      }
+      btn.appendChild(top);
+
+      const status = b.working
+        ? b.working
+        : b.done
+          ? "published"
+          : b.items > 0
+            ? (b.blockers > 0 ? b.blockers + " blocker · " : "") + b.marked + " of " + b.items + " marked"
+            : "no guide yet";
+      const meta = document.createElement("div");
+      meta.className = "pop-meta";
+      meta.textContent = [b.author, status, b.when].filter(Boolean).join(" · ");
+      btn.appendChild(meta);
+
+      btn.addEventListener("mouseenter", () => {
+        popSel = i;
+        for (const [j, child] of [...popList.children].entries()) {
+          child.classList.toggle("sel", j === i);
+        }
+      });
+      btn.addEventListener("click", async () => {
+        closePopover();
+        try {
+          await openTab({ dir: b.dir });
+        } catch {}
+      });
+      popList.appendChild(btn);
+      if (i === popSel) btn.scrollIntoView({ block: "nearest" });
+    });
+  }
+
+  async function fetchAndOpen(url) {
+    if (fetchingUrl) return;
+    fetchingUrl = true;
+    popErr.hidden = true;
+    renderPopover();
+    try {
+      const res = await api("POST", "/api/run", { args: ["fetch", url], input: null });
+      if (!res.ok) throw new Error(res.problem || "Could not fetch URL");
+      const dir = (res.out || "").trim();
+      if (!dir) throw new Error("revui fetch returned no bundle path");
+      closePopover();
+      await openTab({ dir });
+    } catch (err) {
+      popErr.textContent = err.message || String(err);
+      popErr.hidden = false;
+    } finally {
+      fetchingUrl = false;
+      if (popOpen) renderPopover();
+    }
+  }
+
+  async function openPopover() {
+    popOpen = true;
+    popSel = 0;
+    popInput.value = "";
+    popErr.hidden = true;
+    backdropEl.classList.add("open");
+    popoverEl.classList.add("open");
+    addBtn.setAttribute("aria-expanded", "true");
+    popInput.focus();
+    renderPopover();
+    try {
+      bundles = await api("GET", "/api/bundles");
+      if (popOpen) renderPopover();
+    } catch (err) {
+      popErr.textContent = err.message || "Could not load reviews";
+      popErr.hidden = false;
+    }
+  }
+
+  function closePopover() {
+    if (!popOpen) return;
+    popOpen = false;
+    backdropEl.classList.remove("open");
+    popoverEl.classList.remove("open");
+    addBtn.setAttribute("aria-expanded", "false");
+    focusFrame(frames.get(currentKey()));
+  }
+
+  function handleKey(e) {
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && !e.altKey && !e.shiftKey && e.code === "KeyK") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (popOpen) closePopover();
+      else openPopover();
+      return;
+    }
+    if (popOpen) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        closePopover();
+      }
+      return;
+    }
+    if (e.altKey && !mod && !e.shiftKey) {
+      if (e.code === "BracketLeft") {
+        e.preventDefault();
+        e.stopPropagation();
+        stepTab(-1);
+        return;
+      }
+      if (e.code === "BracketRight") {
+        e.preventDefault();
+        e.stopPropagation();
+        stepTab(1);
+        return;
+      }
+      if (e.code === "KeyW" && state.active) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeTab(state.active);
+        return;
+      }
+      if (e.code === "KeyN") {
+        e.preventDefault();
+        e.stopPropagation();
+        openPopover();
+        return;
+      }
+      if (e.code.startsWith("Digit")) {
+        const n = Number(e.code.slice(5));
+        if (n >= 1 && n <= 9 && state.tabs[n - 1]) {
+          e.preventDefault();
+          e.stopPropagation();
+          activateTab(state.tabs[n - 1].dir, true);
+        }
+      }
+    }
+  }
+
+  window.addEventListener("keydown", handleKey, true);
+  homeBtn.addEventListener("click", () => activateTab(null, true));
+  addBtn.addEventListener("click", () => (popOpen ? closePopover() : openPopover()));
+  backdropEl.addEventListener("click", closePopover);
+  tabsEl.addEventListener("wheel", (e) => {
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+      tabsEl.scrollLeft += e.deltaY;
+      e.preventDefault();
+    }
+  }, { passive: false });
+
+  popInput.addEventListener("input", () => {
+    popSel = 0;
+    popErr.hidden = true;
+    renderPopover();
+  });
+  popInput.addEventListener("keydown", async (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      closePopover();
+    } else if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (filtered.length) {
+        popSel = (popSel + 1) % filtered.length;
+        renderPopover();
+      }
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (filtered.length) {
+        popSel = (popSel - 1 + filtered.length) % filtered.length;
+        renderPopover();
+      }
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      const raw = popInput.value.trim();
+      if (raw.startsWith("http://") || raw.startsWith("https://")) {
+        fetchAndOpen(raw);
+      } else if (filtered[popSel]) {
+        const target = filtered[popSel];
+        closePopover();
+        try {
+          await openTab({ dir: target.dir });
+        } catch {}
+      }
+    }
+  });
+
+  window.addEventListener("popstate", async () => {
+    const parsed = parseRoute(location.href);
+    if (parsed.home) {
+      await activateTab(null, false);
+    } else {
+      try {
+        const data = await api("POST", "/api/tabs/open", { ...parsed, activate: true });
+        applyState(data, false);
+      } catch {}
+    }
+  });
+
+  function connectEvents() {
+    const es = new EventSource("/api/tabs/events");
+    es.addEventListener("tabs", (ev) => {
+      try {
+        const data = JSON.parse(ev.data);
+        const rebooted = Boolean(data.boot && state.boot && data.boot !== state.boot);
+        if (rebooted || (typeof data.version === "number" && data.version > state.version)) {
+          applyState(data, false);
+        }
+      } catch {}
+    });
+  }
+
+  async function boot() {
+    const initial = parseRoute(location.href);
+    try {
+      if (initial.slug || initial.dir) {
+        const data = await api("POST", "/api/tabs/open", { ...initial, activate: true });
+        applyState(data, false);
+      } else {
+        const data = await api("GET", "/api/tabs");
+        applyState({ ...data, active: null }, false);
+      }
+    } catch {
+      syncStage(false);
+    }
+    connectEvents();
+  }
+
+  boot();
+})();
+</script>
+</body>
+</html>

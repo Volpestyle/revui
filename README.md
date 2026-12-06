@@ -73,6 +73,8 @@ Both are built from a checkout of this repo for now: neither is in the releases 
 
 [gpu/README.md](gpu/README.md) has the details.
 
+There is also an experimental terminal reader drawn with [tui](https://tui-sdk.dev), in three columns like the window: [tui/README.md](tui/README.md).
+
 ## As one page
 
 `revui html <dir>` writes the review as a single file, `guide.html`, that any browser opens with no revui and no server: the same cards, contents, diff and keys, read-only. A pipeline can keep it as an artifact of the merge request, or you can send it to someone.

@@ -7,6 +7,7 @@ use ratatui::widgets::{List, ListState};
 use ratatui::{DefaultTerminal, Frame};
 use ratatui_image::picker::Picker;
 use serde::Deserialize;
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{fs, io};
@@ -583,6 +584,82 @@ pub fn gh(args: &[&str]) -> Result<String, String> {
     cli("gh", args)
 }
 
+#[derive(Deserialize)]
+struct GitlabFileDiff {
+    old_path: String,
+    new_path: String,
+    a_mode: String,
+    b_mode: String,
+    diff: String,
+    new_file: bool,
+    deleted_file: bool,
+    renamed_file: bool,
+    #[serde(default)]
+    collapsed: bool,
+    #[serde(default)]
+    too_large: bool,
+}
+
+fn patch_path(path: &str) -> String {
+    if path.bytes().all(|byte| matches!(byte, b'!'..=b'~') && !matches!(byte, b'"' | b'\\')) {
+        return path.to_owned();
+    }
+    let mut quoted = String::from("\"");
+    for byte in path.bytes() {
+        match byte {
+            b'"' | b'\\' => {
+                quoted.push('\\');
+                quoted.push(char::from(byte));
+            }
+            b' '..=b'~' => quoted.push(char::from(byte)),
+            _ => write!(quoted, "\\{byte:03o}").unwrap(),
+        }
+    }
+    quoted.push('"');
+    quoted
+}
+
+fn gitlab_patch(json: &str) -> Result<String, String> {
+    let mut pages = serde_json::Deserializer::from_str(json).into_iter::<Vec<GitlabFileDiff>>().peekable();
+    if pages.peek().is_none() {
+        return Err("GitLab returned no diff response".into());
+    }
+
+    let mut patch = String::new();
+    for page in pages {
+        for file in page.map_err(|e| format!("GitLab MR diffs: {e}"))? {
+            if file.collapsed || file.too_large {
+                return Err(format!("GitLab did not provide a complete diff for {}", file.new_path));
+            }
+            let old = patch_path(&format!("a/{}", file.old_path));
+            let new = patch_path(&format!("b/{}", file.new_path));
+            writeln!(patch, "diff --git {old} {new}").unwrap();
+            if file.new_file {
+                writeln!(patch, "new file mode {}", file.b_mode).unwrap();
+            } else if file.deleted_file {
+                writeln!(patch, "deleted file mode {}", file.a_mode).unwrap();
+            } else if file.a_mode != file.b_mode {
+                writeln!(patch, "old mode {}\nnew mode {}", file.a_mode, file.b_mode).unwrap();
+            }
+            if file.renamed_file {
+                writeln!(patch, "rename from {}\nrename to {}", patch_path(&file.old_path), patch_path(&file.new_path)).unwrap();
+            }
+            if file.diff.starts_with("@@") {
+                let old = if file.new_file { "/dev/null" } else { &old };
+                let new = if file.deleted_file { "/dev/null" } else { &new };
+                writeln!(patch, "--- {old}\n+++ {new}").unwrap();
+            }
+            if !file.diff.is_empty() {
+                patch.push_str(&file.diff);
+                if !file.diff.ends_with('\n') {
+                    patch.push('\n');
+                }
+            }
+        }
+    }
+    Ok(patch)
+}
+
 #[derive(Clone, serde::Serialize, Deserialize)]
 pub struct Thread {
     pub id: String,
@@ -949,12 +1026,28 @@ impl Mr {
         fs::write(dir.join("review.json"), serde_json::to_string_pretty(&review)?)
     }
 
+    fn gitlab_diff(&self, run: impl Fn(&[&str]) -> Result<String, String>) -> Result<String, String> {
+        let iid = self.iid.to_string();
+        let raw = run(&["mr", "diff", &iid, "-R", self.repo(), "--raw"]);
+        // GitLab before 17.9 has the per-file diffs API but no raw_diffs route.
+        let Err(raw_error) = &raw else { return raw };
+        if !raw_error.contains("404 Not Found") {
+            return raw;
+        }
+
+        let (host, _) = self.web_url.split_once("://").and_then(|(_, rest)| rest.split_once('/')).ok_or("invalid GitLab MR URL")?;
+        let endpoint = format!("projects/{}/merge_requests/{iid}/diffs", crate::url_encode(self.repo()));
+        run(&["api", "--hostname", host, "--paginate", "-X", "GET", "-f", "per_page=20", &endpoint])
+            .and_then(|json| gitlab_patch(&json))
+            .map_err(|error| format!("{raw_error} GitLab MR diffs fallback failed: {error}"))
+    }
+
     fn materialize(&self) -> Result<PathBuf, String> {
         let dir = self.dir();
         if !dir.join("review.json").exists() {
             let patch = match self.github() {
                 true => gh(&["pr", "diff", &self.iid.to_string(), "-R", self.repo()])?,
-                false => glab(&["mr", "diff", &self.iid.to_string(), "-R", self.repo(), "--raw"])?,
+                false => self.gitlab_diff(glab)?,
             };
             self.write_bundle(&dir, &patch).map_err(|e| format!("{}: {e}", dir.display()))?;
         }
@@ -1531,6 +1624,66 @@ pub fn sample() -> Mr {
             "reviewers": [{"username": "alex"}], "references": {"full": "shop/api!7"}}"#,
     )
     .unwrap()
+}
+
+#[cfg(test)]
+#[test]
+fn gitlab_uses_the_diff_list_only_when_raw_diffs_returns_404() {
+    let mr = sample();
+    let calls = std::cell::RefCell::new(Vec::new());
+    let raw_command = ["mr", "diff", "7", "-R", "shop/api", "--raw"];
+    let api_command = ["api", "--hostname", "example.com", "--paginate", "-X", "GET", "-f", "per_page=20", "projects/shop%2Fapi/merge_requests/7/diffs"];
+    let run = |raw: Result<String, String>| {
+        calls.borrow_mut().clear();
+        mr.gitlab_diff(|args| {
+            calls.borrow_mut().push(args.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>());
+            if args == raw_command { raw.clone() } else { Ok("[]".into()) }
+        })
+    };
+
+    assert_eq!(run(Ok("raw patch".into())), Ok("raw patch".into()));
+    assert_eq!(*calls.borrow(), [raw_command.as_slice()]);
+    assert_eq!(run(Err("403 Forbidden".into())), Err("403 Forbidden".into()));
+    assert_eq!(*calls.borrow(), [raw_command.as_slice()]);
+    assert_eq!(run(Err("Could not obtain raw diff: 404 Not Found.".into())), Ok(String::new()));
+    assert_eq!(*calls.borrow(), [raw_command.as_slice(), api_command.as_slice()]);
+}
+
+#[cfg(test)]
+#[test]
+fn gitlab_diff_pages_load_as_a_patch_with_file_paths_and_line_numbers() {
+    let name = "docs b/space 👋.md";
+    let first = serde_json::json!([{
+        "old_path": name, "new_path": name, "a_mode": "0", "b_mode": "100644",
+        "new_file": true, "deleted_file": false, "renamed_file": false,
+        "diff": "@@ -0,0 +1 @@\n+hello",
+    }]);
+    let second = serde_json::json!([{
+        "old_path": "old.rs", "new_path": "old.rs", "a_mode": "100755", "b_mode": "0",
+        "new_file": false, "deleted_file": true, "renamed_file": false,
+        "diff": "@@ -8 +0,0 @@\n-goodbye\n",
+    }, {
+        "old_path": "before.rs", "new_path": "after.rs", "a_mode": "100644", "b_mode": "100644",
+        "new_file": false, "deleted_file": false, "renamed_file": true, "diff": "",
+    }]);
+    let patch = gitlab_patch(&format!("{first}\n{second}")).unwrap();
+    assert!(patch.contains("new file mode 100644\n--- /dev/null\n"));
+    assert!(patch.contains("deleted file mode 100755\n--- a/old.rs\n+++ /dev/null\n"));
+    assert!(patch.contains("rename from before.rs\nrename to after.rs\n"));
+
+    let dir = std::env::temp_dir().join(format!("revui-gitlab-diffs-{}", crate::uuid()));
+    sample().write_bundle(&dir, &patch).unwrap();
+    let bundle = Bundle::load(&dir).unwrap();
+    fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(bundle.files.iter().map(|file| file.path.as_str()).collect::<Vec<_>>(), [name, "old.rs", "after.rs"]);
+    assert_eq!(bundle.files[0].hunks[0].new_start, 1);
+    assert_eq!(bundle.files[1].hunks[0].old_start, 8);
+    assert_eq!(bundle.files[1].hunks[0].lines, ["-goodbye"]);
+
+    assert!(gitlab_patch(&format!("{first}\ninvalid JSON")).is_err());
+    let mut unavailable = second;
+    unavailable[0]["too_large"] = true.into();
+    assert!(gitlab_patch(&unavailable.to_string()).is_err());
 }
 
 #[cfg(test)]

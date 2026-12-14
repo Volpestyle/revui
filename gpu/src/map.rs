@@ -19,14 +19,14 @@ pub struct Node {
     pub tall: f32,
     /// What hovering it adds to its name.
     pub note: String,
-    /// The changed file a click on it opens.
-    pub opens: Option<String>,
+    /// The changed files under it, listed when a click pins it.
+    pub opens: Vec<String>,
 }
 
 pub struct Edge {
-    from: String,
-    to: String,
-    label: String,
+    pub from: String,
+    pub to: String,
+    pub label: String,
     new: bool,
 }
 
@@ -63,7 +63,7 @@ pub fn parse(text: &str) -> (Vec<Node>, Vec<Edge>) {
                 }
                 known.state = marked.or(known.state);
             }
-            None => nodes.push(Node { label: label.unwrap_or_else(|| id.clone()), id: id.clone(), form, state: marked, tall: 0.0, note: String::new(), opens: None }),
+            None => nodes.push(Node { label: label.unwrap_or_else(|| id.clone()), id: id.clone(), form, state: marked, tall: 0.0, note: String::new(), opens: Vec::new() }),
         }
         Some(id)
     };
@@ -224,7 +224,7 @@ pub fn folders(tree: &BTreeMap<String, usize>, changed: &[&str]) -> (Vec<Node>, 
     tree.iter().for_each(|(folder, files)| *holds.entry(name(folder, folder == ".")).or_default() += files);
     let mut touched: BTreeMap<String, usize> = BTreeMap::new();
     changed.iter().for_each(|path| *touched.entry(name(path, true)).or_default() += 1);
-    let first = |folder: &String| changed.iter().find(|path| name(path, true) == *folder).map(|path| path.to_string());
+    let under = |folder: &String| changed.iter().filter(|path| name(path, true) == *folder).map(|path| path.to_string()).collect();
     for folder in touched.keys() {
         holds.entry(folder.clone()).or_insert(1);
     }
@@ -235,16 +235,17 @@ pub fn folders(tree: &BTreeMap<String, usize>, changed: &[&str]) -> (Vec<Node>, 
     kept.sort();
     let block = |folder: &String| {
         let here = touched.get(folder).map_or(String::new(), |files| format!(", {files} changed here"));
-        Node { id: folder.clone(), label: if folder == "." { "top level".into() } else { folder.clone() }, form: Form::Block, state: touched.contains_key(folder).then_some("changed"), tall: 10.0 + 9.0 * (1.0 + holds[folder] as f32).ln(), note: format!("{} files{here}", holds[folder]), opens: first(folder) }
+        Node { id: folder.clone(), label: if folder == "." { "top level".into() } else { folder.clone() }, form: Form::Block, state: touched.contains_key(folder).then_some("changed"), tall: 10.0 + 9.0 * (1.0 + holds[folder] as f32).ln(), note: format!("{} files{here}", holds[folder]), opens: under(folder) }
     };
     (kept.into_iter().map(block).collect(), more)
 }
 
 /// The map as blocks you can turn: drag turns and tilts it, shift-drag moves it, a pinch brings it closer and a
 /// double click beside the blocks puts it back. What is new, changed or removed is lit. Pointing at a block brings
-/// out what it calls and what calls it, and lets the rest fall back. Returns the file of a block that was clicked,
-/// for the caller to open.
-pub fn draw(ui: &mut egui::Ui, look: &Look, nodes: &[Node], edges: &[Edge], show: Show) -> Option<String> {
+/// out what it calls and what calls it, and lets the rest fall back. A click pins a block, so it stays brought out
+/// with the pointer elsewhere: `pin` is where its id is kept, for the caller to say more about it. A click on it
+/// again, or beside the blocks, lets it go.
+pub fn draw(ui: &mut egui::Ui, look: &Look, nodes: &[Node], edges: &[Edge], show: Show) {
     let at = stand(nodes, edges);
     let home: Vec<egui::Vec2> = at.values().map(|spot| HOME.sees(*spot, 0.0).0).collect();
     let span = |pick: fn(&egui::Vec2) -> f32| (home.iter().map(pick).fold(f32::MAX, f32::min), home.iter().map(pick).fold(f32::MIN, f32::max));
@@ -289,9 +290,15 @@ pub fn draw(ui: &mut egui::Ui, look: &Look, nodes: &[Node], edges: &[Edge], show
     if hit.double_clicked() && over.is_none() {
         kept = HOME;
     }
-    let opened = over.filter(|_| hit.clicked()).and_then(|node| node.opens.clone());
-    let held = if hit.dragged() { egui::CursorIcon::Grabbing } else if over.is_some_and(|node| node.opens.is_some()) { egui::CursorIcon::PointingHand } else { egui::CursorIcon::Grab };
+    let mut pinned = ui.data(|data| data.get_temp::<String>(pin()));
+    if hit.clicked() {
+        pinned = over.map(|node| node.id.clone()).filter(|id| pinned.as_ref() != Some(id));
+    }
+    let held = if hit.dragged() { egui::CursorIcon::Grabbing } else if over.is_some() { egui::CursorIcon::PointingHand } else { egui::CursorIcon::Grab };
     let hit = hit.on_hover_cursor(held);
+    let pointed = over;
+    // The pinned block stands in for the pointer when it is on none.
+    let over = over.or_else(|| pinned.as_ref().and_then(|id| nodes.iter().find(|node| node.id == *id)));
     // With a block pointed at, it and what it talks to stay as they are, and everything else falls back.
     let joins = |edge: &Edge, id: &str| edge.from == id || edge.to == id;
     let near = |id: &str| over.is_none_or(|over| over.id == id || edges.iter().any(|edge| joins(edge, &over.id) && joins(edge, id)));
@@ -385,7 +392,7 @@ pub fn draw(ui: &mut egui::Ui, look: &Look, nodes: &[Node], edges: &[Edge], show
         painter.galley(back.min + vec2(5.0, 2.0), text, ink);
     }
     if hit.hovered() {
-        painter.text(rect.left_bottom() + vec2(2.0, 0.0), Align2::LEFT_BOTTOM, "drag to turn · shift-drag to move · pinch to zoom · double-click to reset", FontId::monospace(10.5), look.edge.gamma_multiply(0.7));
+        painter.text(rect.left_bottom() + vec2(2.0, 0.0), Align2::LEFT_BOTTOM, "click a block to pin it · drag to turn · shift-drag to move · pinch to zoom · double-click to reset", FontId::monospace(10.5), look.edge.gamma_multiply(0.7));
     }
     if kept != HOME {
         let corner = egui::Rect::from_min_max(rect.right_bottom() - vec2(92.0, 26.0), rect.right_bottom());
@@ -393,12 +400,21 @@ pub fn draw(ui: &mut egui::Ui, look: &Look, nodes: &[Node], edges: &[Edge], show
             kept = HOME;
         }
     }
-    ui.data_mut(|data| data.insert_temp(id, kept));
-    if let Some(node) = over {
-        let does = node.opens.as_ref().map_or(String::new(), |file| format!("\nClick to open {file}"));
-        hit.on_hover_text_at_pointer(if node.note.is_empty() { format!("{}{does}", node.label) } else { format!("{} · {}{does}", node.label, node.note) });
+    ui.data_mut(|data| {
+        data.insert_temp(id, kept);
+        match pinned {
+            Some(node) => drop(data.insert_temp(pin(), node)),
+            None => data.remove::<String>(pin()),
+        }
+    });
+    if let Some(node) = pointed {
+        hit.on_hover_text_at_pointer(if node.note.is_empty() { node.label.clone() } else { format!("{} · {}", node.label, node.note) });
     }
-    opened
+}
+
+/// Where the id of the pinned block is kept.
+pub fn pin() -> egui::Id {
+    egui::Id::new("map pinned")
 }
 
 #[cfg(test)]
@@ -437,6 +453,6 @@ mod tests {
         assert_eq!((found("src/ui").state, found("src/ui").note.as_str()), (Some("changed"), "40 files, 2 changed here"));
         assert!(found(".").state.is_some() && found("tools/new").state.is_some() && found("src").state.is_none() && found("docs/guide").state.is_none());
         assert!(found("src/ui").tall > found("src").tall);
-        assert_eq!((found("src/ui").opens.as_deref(), found("src").opens.as_deref()), (Some("src/ui/button.tsx"), None));
+        assert_eq!((found("src/ui").opens.as_slice(), found("src").opens.len()), (["src/ui/button.tsx".to_string(), "src/ui/deep/card.tsx".to_string()].as_slice(), 0));
     }
 }

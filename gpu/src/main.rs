@@ -1893,7 +1893,7 @@ impl eframe::App for App {
                                             for (file, parts) in open.data.files.iter().zip(&paths) {
                                                 *places.entry(parts[shared]).or_default() += file.hunks.iter().flat_map(|hunk| &hunk.lines).filter(|line| line.starts_with(['+', '-'])).count();
                                             }
-                                            nodes = places.iter().map(|(name, lines)| map::Node { id: name.to_string(), label: name.to_string(), form: map::Form::Block, state: Some("changed"), tall: 10.0 + 9.0 * (1.0 + *lines as f32).ln(), note: format!("{lines} lines changed"), opens: paths.iter().zip(&changed).find(|(parts, _)| parts[shared] == *name).map(|(_, path)| path.to_string()) }).collect();
+                                            nodes = places.iter().map(|(name, lines)| map::Node { id: name.to_string(), label: name.to_string(), form: map::Form::Block, state: Some("changed"), tall: 10.0 + 9.0 * (1.0 + *lines as f32).ln(), note: format!("{lines} lines changed"), opens: paths.iter().zip(&changed).filter(|(parts, _)| parts[shared] == *name).map(|(_, path)| path.to_string()).collect() }).collect();
                                             nodes.sort_by_key(|node| std::cmp::Reverse(places[node.id.as_str()]));
                                             nodes.truncate(36);
                                             caption = format!("Only where this change lands{}, each as tall as its lines changed.", if shared == 0 { String::new() } else { format!(" in {}", paths[0][..shared].join("/")) });
@@ -1906,7 +1906,7 @@ impl eframe::App for App {
                             if let (true, Some(system)) = (sight != "Folders", &open.data.system) {
                                 let owns: Vec<(&str, &str)> = system.text.lines().filter_map(|line| line.trim().strip_prefix("%%")?.split_once(':')).flat_map(|(id, folders)| folders.split(',').map(move |folder| (id.trim(), folder.trim()))).filter(|(_, folder)| !folder.is_empty()).collect();
                                 for node in &mut nodes {
-                                    node.opens = changed.iter().find(|path| owns.iter().any(|(id, folder)| *id == node.id && path.starts_with(folder))).map(|path| path.to_string());
+                                    node.opens = changed.iter().filter(|path| owns.iter().any(|(id, folder)| *id == node.id && path.starts_with(folder))).map(|path| path.to_string()).collect();
                                 }
                             }
                             let labels = named.unwrap_or(nodes.len() <= 24);
@@ -1929,7 +1929,69 @@ impl eframe::App for App {
                                 });
                                 let look = map::Look { raised: tones.raised, top: tones.line.gamma_multiply(0.8), side: tones.line, edge: tones.dim, text: tones.strong };
                                 match (nodes.is_empty(), review.map.as_ref().and_then(|map| map.path.as_ref())) {
-                                    (false, _) => opening = map::draw(ui, &look, &nodes, &edges, map::Show { calls, labels }),
+                                    (false, _) => {
+                                        map::draw(ui, &look, &nodes, &edges, map::Show { calls, labels });
+                                        // The pinned block, said in full: what it calls, what calls it, and the changed files under it.
+                                        let pinned = ui.data(|data| data.get_temp::<String>(map::pin()));
+                                        if let Some(node) = pinned.and_then(|id| nodes.iter().find(|node| node.id == id)) {
+                                            let mut repin = None;
+                                            let row = |ui: &mut egui::Ui, title: &str, fill: &mut dyn FnMut(&mut egui::Ui)| {
+                                                ui.horizontal_top(|ui| {
+                                                    let (side, _) = ui.allocate_exact_size(egui::vec2(72.0, leading(13.0)), egui::Sense::hover());
+                                                    ui.painter().text(side.left_center(), egui::Align2::LEFT_CENTER, title, FontId::proportional(13.0), tones.faint);
+                                                    ui.vertical(|ui| fill(ui));
+                                                });
+                                            };
+                                            let press = |ui: &mut egui::Ui, text: RichText| {
+                                                let hit = ui.add(egui::Label::new(text).selectable(false).sense(egui::Sense::click()));
+                                                fx::touch(ui, hit, tones.strong).clicked()
+                                            };
+                                            ui.add_space(6.0);
+                                            ui.horizontal(|ui| {
+                                                ui.label(RichText::new(&node.label).font(display(15.0)).color(tones.strong));
+                                                ui.label(RichText::new(&node.note).size(13.0).color(tones.faint));
+                                            });
+                                            for (title, out) in [("Calls", true), ("Called by", false)] {
+                                                let ends: Vec<(&str, &str)> = edges.iter().filter(|edge| if out { edge.from == node.id } else { edge.to == node.id }).map(|edge| (if out { edge.to.as_str() } else { edge.from.as_str() }, edge.label.as_str())).collect();
+                                                if ends.is_empty() {
+                                                    continue;
+                                                }
+                                                row(ui, title, &mut |ui| {
+                                                    ui.horizontal_wrapped(|ui| {
+                                                        ui.spacing_mut().item_spacing.x = 5.0;
+                                                        for (n, (id, carries)) in ends.iter().enumerate() {
+                                                            let name = nodes.iter().find(|node| node.id == *id).map_or(*id, |node| node.label.as_str());
+                                                            if press(ui, RichText::new(name).size(13.5).color(tones.text)) {
+                                                                repin = Some(id.to_string());
+                                                            }
+                                                            if !carries.is_empty() {
+                                                                ui.label(RichText::new(*carries).size(12.0).color(tones.faint));
+                                                            }
+                                                            if n + 1 < ends.len() {
+                                                                ui.label(RichText::new("·").size(13.5).color(tones.faint));
+                                                            }
+                                                        }
+                                                    });
+                                                });
+                                            }
+                                            if !node.opens.is_empty() {
+                                                row(ui, "Changed", &mut |ui| {
+                                                    for path in node.opens.iter().take(8) {
+                                                        if press(ui, RichText::new(path).font(FontId::monospace(12.5)).color(tones.text)) {
+                                                            opening = Some(path.clone());
+                                                        }
+                                                    }
+                                                    if node.opens.len() > 8 {
+                                                        ui.label(RichText::new(format!("and {} more", node.opens.len() - 8)).size(12.5).color(tones.faint));
+                                                    }
+                                                });
+                                            }
+                                            ui.add_space(6.0);
+                                            if let Some(id) = repin {
+                                                ui.data_mut(|data| data.insert_temp(map::pin(), id));
+                                            }
+                                        }
+                                    }
                                     (true, Some(path)) => artifact(ui, &open.dir, path),
                                     _ => {}
                                 }
